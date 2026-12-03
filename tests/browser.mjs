@@ -71,6 +71,9 @@ async function testBrowser() {
     const $ = selector => page.locator(selector);
     const ready = () => $('[data-tab="included"]').waitFor();
     const parse = async text => {
+      if (!await $('#strategy-editor').evaluate(editor => editor.open)) {
+        await $('#strategy-editor > summary').click();
+      }
       await $('#intent').fill(text);
       await $('#parse').click();
     };
@@ -113,6 +116,22 @@ async function testBrowser() {
     assert.equal(await $('#chart-latest').innerText(), 'NT$' + chartStock.prices[0].toFixed(2));
     await plot.press('End');
     assert.equal(await $('#chart-latest').innerText(), 'NT$' + chartStock.prices.at(-1).toFixed(2));
+    assert.equal(await $('#result-tabs .active').getAttribute('data-tab'), 'excluded');
+    assert.equal(await $('#stock-checks .stock-facts > div').count(), 3);
+    await $('#inspect-stock').click();
+    assert.match(await $('#detail-dialog .dialog-head').innerText(), new RegExp(chartStock.name));
+    await page.keyboard.press('Escape');
+    await $('[data-tab="missing"]').click();
+    if (!defaults.missing.length) {
+      assert.equal(await $('#chart-stock').inputValue(), '');
+      assert.ok(await $('#inspect-stock').isDisabled());
+    }
+    await $('[data-tab="included"]').click();
+    const selected = stocksByCode.get(defaults.included.at(-1));
+    await $('[data-select-stock="' + selected.code + '"]').click();
+    assert.equal(await $('#chart-stock').inputValue(), selected.code);
+    assert.equal(await $('#chart-title').innerText(), selected.name);
+    assert.equal(await $('#results [aria-pressed="true"]').getAttribute('data-select-stock'), selected.code);
     assert.ok(defaults.included.length > 0 && defaults.excluded.length > 0, '默认筛选有实际入选及排除样本');
     const first = stocksByCode.get(defaults.included[0]);
     await viewDetail(first.code);
@@ -231,13 +250,21 @@ async function testBrowser() {
     await page.reload();
     await ready();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    assert.ok(!await $('#strategy-editor').evaluate(editor => editor.open));
+    assert.ok((await $('[data-select-stock="' + first.code + '"]').boundingBox()).y < 844);
+    await $('#strategy-editor > summary').click();
+    await peInput.fill('30');
+    assert.match(await $('#impact').innerText(), /2 → 3/);
+    await $('#run').click();
+    assert.ok(!await $('#strategy-editor').evaluate(editor => editor.open));
+    await assertCodes(expectedLists(snapshot.stocks,{...initialLimits,pe:30}).included);
     await viewDetail(first.code);
     assert.ok(await $('#detail-dialog').isVisible());
     await page.keyboard.press('Escape');
     await $('#data-open').click();
     assert.ok((await $('#data-dialog').innerText()).includes(snapshot.sourceLabel));
     await page.keyboard.press('Escape');
-    console.log('PASS mobile layout and data methodology');
+    console.log('PASS mobile results-first layout, strategy disclosure, execution and evidence');
 
     const failed = await context.newPage();
     failed.on('pageerror', error => errors.push(error.message));

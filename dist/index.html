@@ -3,84 +3,106 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#103b35">
+  <meta name="theme-color" content="#f5f5f7">
   <meta name="description" content="把中文选股意图转成可调整的数据条件，逐项核查候选公司的历史数据与入选依据。">
   <title>澄川 · 选股研究台</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <svg class="symbol-bank" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <symbol id="i-logo" viewBox="0 0 36 36"><path fill="currentColor" stroke="none" d="M3 22.8 11.8 7h6.8L9.8 22.8zm9.2 6.2L25.1 6h7L19.2 29zm11.8 0 7.9-14.1v12A2.1 2.1 0 0 1 29.8 29z"/></symbol>
-    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6.4" height="6.4" rx="1.2"/><rect x="14.1" y="3.5" width="6.4" height="6.4" rx="1.2"/><rect x="3.5" y="14.1" width="6.4" height="6.4" rx="1.2"/><rect x="14.1" y="14.1" width="6.4" height="6.4" rx="1.2"/></symbol>
-    <symbol id="i-list" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.8"/><path d="M4 10h16M9 10v9"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 36 36"><path fill="currentColor" d="M3 22.8 11.8 7h6.8L9.8 22.8zm9.2 6.2L25.1 6h7L19.2 29zm11.8 0 7.9-14.1v12A2.1 2.1 0 0 1 29.8 29z"/></symbol>
     <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6.5 5a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 17.5 5v15l-5.5-3.7L6.5 20z"/></symbol>
-    <symbol id="i-data" viewBox="0 0 24 24"><ellipse cx="12" cy="5.6" rx="7.8" ry="3.1"/><path d="M4.2 5.6v12.5c0 1.8 3.5 3.3 7.8 3.3s7.8-1.5 7.8-3.3V5.6m-15.6 6c0 1.8 3.5 3.3 7.8 3.3s7.8-1.5 7.8-3.3"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><path d="M3.5 5.7h5v13h-5zm6.7-1.4h4.4v14.4h-4.4zm6.2 2 3.2-.7 2.4 12.2-3.2.7z"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M12 11.2v5m0-9v.3"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3.2 1.8"/></symbol>
-    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 2.2 6.5L20.5 11l-6.3 2.4L12 20l-2.2-6.6L3.5 11l6.3-2.5zM19.4 16.1l.8 2.3 2.2.8-2.2.8-.8 2.3-.8-2.3-2.2-.8 2.2-.8z"/></symbol>
-    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h7m5 0h4M4 17h3m5 0h8"/><circle cx="13.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></symbol>
-    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3.5 3.5v17h17M7 15l4-5 3.2 2.7L20 6"/></symbol>
-    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 4.7 19 12 7.5 19.3z"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m10 3.8 1.9 5.6 5.5 2-5.5 2L10 19l-1.9-5.6-5.5-2 5.5-2zM18.5 2v5m-2.5-2.5h5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M3.5 7h8m5 0h4m-17 10h3m5 0h9"/><circle cx="14" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m3.5 8.5 8.5-5 8.5 5-8.5 5zm0 4.4 8.5 5 8.5-5M3.5 17.2l8.5 5 8.5-5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
   </svg>
   <a class="skip" href="#workbench">跳至工作台</a>
   <header class="masthead">
-    <div class="masthead-inner">
-      <a class="brand" href="#workbench" aria-label="澄川选股研究台首页"><span class="brand-mark"><svg aria-hidden="true"><use href="#i-logo"/></svg></span><span class="brand-type"><strong>澄川</strong><small>EQUITY LENS</small></span></a>
-      <nav class="main-nav" aria-label="主要导航">
-        <a class="nav-link workbench-link" href="#workbench">策略工作台</a>
-        <a class="nav-link" href="#screen-results">筛选结果</a>
+    <div class="shell masthead-inner">
+      <a class="brand" href="#workbench" aria-label="澄川选股研究台首页">
+        <span class="brand-mark"><svg aria-hidden="true"><use href="#i-logo"/></svg></span>
+        <span class="brand-name">澄川</span><span class="brand-english" lang="en">Equity Lens</span>
+      </a>
+      <nav class="utilities" aria-label="研究工具">
+        <button class="nav-link" id="saved-open" type="button"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg>已存策略</button>
+        <button class="nav-link" id="data-open-nav" type="button"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>数据与口径</button>
       </nav>
-      <div class="utilities">
-        <button class="nav-link" id="saved-open" type="button"><svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg>已存策略</button>
-        <button class="nav-link" id="data-open-nav" type="button"><svg class="icon" aria-hidden="true"><use href="#i-data"/></svg>数据与口径</button>
-      </div>
     </div>
   </header>
-  <main class="content" id="workbench" tabindex="-1">
+  <main class="shell content" id="workbench" tabindex="-1">
     <header class="page-head">
-      <h1>策略工作台</h1>
-      <div class="dataset-meta">
-        <span id="universe"></span>
-        <button class="snapshot-button" id="data-open" type="button"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>快照 <strong id="as-of">读取中</strong></button>
+      <div>
+        <h1>选股研究台</h1>
+        <div class="dataset-meta">
+          <span id="universe"></span>
+          <button id="data-open" class="snapshot-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>快照 <span id="as-of">读取中</span></button>
+        </div>
       </div>
-      <button id="save" type="button" class="button button-white"><svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg>保存策略</button>
+      <button id="save" type="button" class="button secondary"><svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg>保存策略</button>
     </header>
-    <div class="strategy-top">
-      <section class="intent-panel" aria-labelledby="intent-heading">
-        <div class="card-heading"><span class="heading-icon"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg></span><h2 id="intent-heading"><label for="intent">选股意图</label></h2></div>
-        <textarea id="intent" rows="2" spellcheck="false" aria-keyshortcuts="Control+Enter Meta+Enter" placeholder="例如，单月营收同比高于 5%，市盈率低于 25 倍。">经营改善、估值合理、走势相对稳定</textarea>
-        <div class="intent-actions">
-          <div class="examples" aria-label="意图示例"><span class="examples-label">试试</span><button type="button" class="example-chip" data-intent="经营改善、估值合理">经营与估值</button><button type="button" class="example-chip" data-intent="走势相对稳定">低波动</button></div>
-          <button class="button button-white" id="parse" type="button">解析意图</button>
+    <div class="work-area">
+      <details class="editor surface" id="strategy-editor">
+        <summary class="editor-summary">
+          <svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>
+          <span class="summary-label">编辑策略</span><span id="strategy-preview">经营改善、估值合理、走势相对稳定</span>
+          <svg class="icon disclosure" aria-hidden="true"><use href="#i-chevron"/></svg>
+        </summary>
+        <div class="editor-body">
+          <h2 class="editor-title">策略编辑</h2>
+          <section class="intent-panel" aria-labelledby="intent-heading">
+            <h3 id="intent-heading"><label for="intent">选股意图</label></h3>
+            <div class="composer">
+              <textarea id="intent" rows="2" spellcheck="false" aria-keyshortcuts="Control+Enter Meta+Enter" placeholder="例如，单月营收同比高于 5%，市盈率低于 25 倍。">经营改善、估值合理、走势相对稳定</textarea>
+              <div class="composer-tools">
+                <button id="parse" type="button" class="parse-button"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg>解析意图</button>
+              </div>
+            </div>
+            <div class="examples" aria-label="意图示例"><span>试试</span><button type="button" data-intent="经营改善、估值合理">经营与估值</button><button type="button" data-intent="走势相对稳定">低波动</button></div>
+            <div id="parse-message" class="parse-message" role="status" aria-live="polite"></div>
+          </section>
+          <section class="rules-panel" aria-labelledby="rules-heading">
+            <header class="section-row">
+              <h3 id="rules-heading">筛选条件 <span id="condition-count"></span></h3>
+              <button id="add-condition" class="text-action" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>添加</button>
+            </header>
+            <div id="conditions"></div>
+            <p class="relation">所有条件需同时满足</p>
+            <button class="button primary" id="run" type="button">执行筛选</button>
+            <div id="impact" aria-live="polite"></div>
+          </section>
         </div>
-        <div id="parse-message" class="parse-message" role="status" aria-live="polite"></div>
-      </section>
-      <section class="rules-panel" aria-labelledby="rules-heading">
-        <header class="section-row">
-          <div class="card-heading"><span class="heading-icon"><svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg></span><h2 id="rules-heading">筛选条件</h2><span class="condition-count" id="condition-count"></span></div>
-          <button type="button" id="add-condition" class="text-action"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>添加条件</button>
-        </header>
-        <div id="conditions" class="conditions"></div>
-        <div class="rule-actions">
-          <div class="rule-context"><p>所有条件需同时满足</p><div id="impact" aria-live="polite"></div></div>
-          <button class="button button-green" id="run" type="button"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>执行筛选</button>
-        </div>
-      </section>
-    </div>
-    <div class="research-grid">
-      <section class="results-panel" id="screen-results" tabindex="-1" aria-labelledby="results-heading">
-        <header class="results-heading">
-          <div class="card-heading"><h2 id="results-heading">筛选结果</h2><span id="result-count"></span></div>
-          <div id="result-tabs" role="group" aria-label="按筛选结果分组"></div>
-        </header>
-        <div id="results" aria-live="polite"></div>
-      </section>
-      <section class="chart-panel" aria-labelledby="chart-heading">
-        <header class="chart-heading"><div class="chart-kicker"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg><h2 id="chart-heading">样本走势</h2></div><select id="chart-stock" aria-label="选择查看走势的股票" disabled><option>读取中</option></select></header>
-        <div class="chart-titles"><strong id="chart-title">读取样本中</strong><div class="quote"><span id="chart-latest"></span><span id="chart-change"></span></div></div>
-        <div id="chart" class="chart-canvas"></div><p id="chart-meta"></p>
-      </section>
+      </details>
+      <div class="research">
+        <section class="results-panel surface" id="screen-results" tabindex="-1" aria-labelledby="results-heading">
+          <header class="results-heading">
+            <div class="heading-row"><h2 id="results-heading">筛选结果</h2><span id="result-count"></span></div>
+            <div id="result-tabs" role="group" aria-label="按筛选结果分组"></div>
+          </header>
+          <div id="results" tabindex="0" role="region" aria-label="股票名单" aria-live="polite"></div>
+        </section>
+        <section class="chart-panel surface" id="stock-insight" aria-labelledby="chart-heading">
+          <header class="chart-heading">
+            <h2 id="chart-heading">个股研究</h2>
+            <select id="chart-stock" aria-label="选择查看走势的股票" disabled><option>读取中</option></select>
+          </header>
+          <div class="price-area">
+            <div class="chart-titles">
+              <strong id="chart-title">读取样本中</strong>
+              <div class="quote"><span id="chart-latest"></span><span id="chart-change"></span></div>
+            </div>
+            <div id="chart" class="chart-canvas"></div>
+            <p id="chart-meta"></p>
+          </div>
+          <div class="insight-foot">
+            <div id="stock-checks"></div>
+            <button id="inspect-stock" type="button" class="text-action" disabled>完整依据</button>
+          </div>
+        </section>
+      </div>
     </div>
     <footer class="source-credit"><strong>开放数据来源</strong><p>金融監督管理委員會證券期貨局／臺灣證券交易所（2026）。<a href="https://data.gov.tw/dataset/11764" target="_blank" rel="noopener">个股估值与收盘价</a>、<a href="https://data.gov.tw/dataset/18420" target="_blank" rel="noopener">上市公司每月营收</a>。数据及衍生指标依<a href="https://data.gov.tw/license" target="_blank" rel="noopener">政府資料開放授權條款第 1 版</a>使用。</p></footer>
   </main>

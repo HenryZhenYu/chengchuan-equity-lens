@@ -7,8 +7,10 @@ const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;'
 const copy = conditions => conditions.map(({metric, op, value}) => ({metric, op, value}));
 const operators = {'>=':'≥', '<=':'≤', '>':'>', '<':'<', '=':'='};
 const groups = {included:'入选', excluded:'排除', missing:'待核实'};
+const compactMetricNames = {revenueGrowth:'月营收同比', pe:'市盈率 TTM', volatility:'20日年化波动率'};
 const defaultFor = metric => ({metric, op:METRICS[metric].defaultOp, value:METRICS[metric].defaultValue});
 const storeKey = 'chengchuan.twse.strategies.v1';
+const wideWorkspace = matchMedia('(min-width: 961px)');
 const embeddedSnapshot = document.getElementById('embedded-snapshot');
 const snapshotUrl = embeddedSnapshot
   ? URL.createObjectURL(new Blob([embeddedSnapshot.textContent], {type:'application/json'}))
@@ -95,6 +97,7 @@ function updateControls() {
   const errors = draftErrors();
   const dirty = isDirty();
   const previewPending = applied && (dirty || errors.length);
+  $('strategy-preview').textContent = $('intent').value.trim() || '输入你的选股意图';
   $('result-count').textContent = previewPending ? '上次执行结果' : '';
   $('run').disabled = !!errors.length;
   $('save').disabled = !applied || dirty || !!errors.length;
@@ -124,9 +127,15 @@ function run(initial = false) {
   lastChange = applied ? membershipChange(rows, next) : null;
   applied = {text:parsedText, conditions:copy(draft), parsed, origins:draft.map(c=>c.origin)};
   rows = next; tab = 'included';
-  selectedCode = (rows.find(r=>r.status==='included') || rows[0])?.stock.code;
+  selectedCode = rows.find(r=>r.status==='included')?.stock.code ?? null;
   renderResults(); renderChart(); updateControls();
-  if (!initial) toast(`已执行 ${draft.length} 项条件，${rows.filter(r=>r.status==='included').length} 只入选。`);
+  if (!initial) {
+    if (!wideWorkspace.matches) {
+      $('strategy-editor').open = false;
+      $('screen-results').focus();
+    }
+    toast(`已执行 ${draft.length} 项条件，${rows.filter(r=>r.status==='included').length} 只入选。`);
+  }
 }
 // A boundary such as 7.26% must not appear equal to an actual 7.261379% that passed a strict comparison.
 function measuredValue(actual, checks) {
@@ -147,7 +156,8 @@ function metricCell(stock, checks, key) {
   const reason = failures.length
     ? '未满足 ' + failures.map(c=>operators[c.op]+' '+c.value+METRICS[key].unit).join('、')
     : missing ? '无法判定' : '';
-  return `<td class="numeric metric-outcome ${state}" data-label="${html(METRICS[key].label)}（${html(METRICS[key].unit)}）"><span class="metric-value">${html(measuredValue(stock.metrics[key], tested))}</span>${reason ? `<small class="reason-text">${html(reason)}</small>` : ''}</td>`;
+  const value = stock.metrics[key];
+  return `<td class="numeric metric-outcome ${state}" data-label="${compactMetricNames[key]}"><span class="metric-value" data-unit="${value == null ? '' : html(METRICS[key].unit)}">${html(measuredValue(value, tested))}</span>${reason ? `<small class="reason-text">${html(reason)}</small>` : ''}</td>`;
 }
 function renderResults() {
   const n = {included:0, excluded:0, missing:0};
@@ -161,11 +171,41 @@ function renderResults() {
   const metricHeaders = metricKeys.map(k=>`<th scope="col">${html(METRICS[k].label)} <small>(${html(METRICS[k].unit)})</small></th>`).join('');
   $('results').innerHTML = `<table><thead><tr><th scope="col">股票 / 代码</th>${metricHeaders}<th scope="col">判定依据</th></tr></thead><tbody>${visible.map(({stock,checks})=>{
     const passed = checks.filter(c=>c.status==='pass').length;
-    return `<tr><td><strong>${html(stock.name)}</strong><small class="ticker">${html(stock.code)} · ${html(stock.sector)}</small></td>${metricKeys.map(key=>metricCell(stock,checks,key)).join('')}<td><button type="button" data-detail="${html(stock.code)}" class="detail-link" aria-label="查看${html(stock.name)}判定依据">${passed}/${checks.length} 通过 <span aria-hidden="true">›</span></button></td></tr>`;
+    const selected = stock.code === selectedCode;
+    return `<tr class="${selected?'selected-stock':''}"><td><button type="button" class="stock-select" data-select-stock="${html(stock.code)}" aria-label="查看${html(stock.name)}的走势与指标" aria-pressed="${selected}"><strong>${html(stock.name)}</strong><small class="ticker">${html(stock.code)} · ${html(stock.sector)}</small></button></td>${metricKeys.map(key=>metricCell(stock,checks,key)).join('')}<td><button type="button" data-detail="${html(stock.code)}" class="detail-link" aria-label="查看${html(stock.name)}判定依据">${passed}/${checks.length} 通过</button></td></tr>`;
   }).join('')}</tbody></table>`;
 }
 function renderChart() {
-  drawPriceChart(dataset?.stocks.find(stock => stock.code === selectedCode));
+  const stock = dataset?.stocks.find(item => item.code === selectedCode);
+  const row = rows.find(item => item.stock.code === selectedCode);
+  drawPriceChart(stock);
+  $('inspect-stock').disabled = !row;
+  $('stock-checks').innerHTML = stock ? `<dl class="stock-facts">${metricKeys.map(key => {
+    const checks = row?.checks.filter(c => c.metric === key) || [];
+    const value = stock.metrics[key];
+    const status = checks.some(c => c.status==='fail') ? 'fail' : checks.some(c => c.status==='missing') ? 'missing' : checks.length ? 'pass' : '';
+    const label = {fail:'未满足', missing:'缺数据', pass:'满足'}[status];
+    const target = checks.map(c => operators[c.op] + ' ' + c.value + METRICS[key].unit).join('、');
+    return `<div><dt>${html(METRICS[key].label)}</dt><dd>${html(measuredValue(value,checks))}${value == null ? '' : `<span>${html(METRICS[key].unit)}</span>`}</dd><small class="fact-status ${status}">${label ? html(label+' '+target) : '未参与筛选'}</small></div>`;
+  }).join('')}</dl>` : '';
+  for (const button of $('results').querySelectorAll('[data-select-stock]')) {
+    const active = button.dataset.selectStock === selectedCode;
+    button.setAttribute('aria-pressed', String(active));
+    button.closest('tr').classList.toggle('selected-stock', active);
+  }
+}
+function selectStock(code, reveal = false) {
+  const row = rows.find(item => item.stock.code === code);
+  selectedCode = code;
+  if (row && tab !== row.status) {
+    tab = row.status;
+    renderResults();
+  }
+  renderChart();
+  if (reveal && !wideWorkspace.matches) {
+    $('chart-heading').focus({preventScroll:true});
+    $('chart-heading').closest('section').scrollIntoView({block:'start'});
+  }
 }
 function link(label, url) {
   const valid = sourceLink(url);
@@ -180,7 +220,7 @@ function detail(code) {
   const row = rows.find(r=>r.stock.code===code);
   if (!row) return;
   const {stock,checks,status} = row;
-  selectedCode = code; renderChart();
+  selectStock(code);
   const statusWords = {pass:'满足', fail:'未满足', missing:'缺数据'};
   const list = checks.map(check=>{
     const e = stock.evidence?.[check.metric] || {};
@@ -255,6 +295,7 @@ function savedDialog(saveNew = false) {
     const s = list[Number(b.dataset.restore)];
     restoreStrategy(s);
     dialog.close();
+    $('strategy-editor').open = true;
     $('workbench').scrollIntoView({block:'start'}); toast('条件已载入，可检查后执行。');
   });
   dialog.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
@@ -264,6 +305,10 @@ function savedDialog(saveNew = false) {
   });
 }
 function attach() {
+  const editor = $('strategy-editor');
+  editor.open = wideWorkspace.matches;
+  wideWorkspace.addEventListener('change', event => { editor.open = event.matches; });
+  $('chart-heading').tabIndex = -1;
   $('intent').oninput = ()=>{ renderParseMessage(); updateControls(); };
   $('parse').onclick=parseEditor;
   $('intent').onkeydown=event=>{ if (event.key==='Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); parseEditor(); } };
@@ -303,13 +348,33 @@ function attach() {
     $('run').focus();
   };
   $('chart-stock').onchange = event => {
-    selectedCode = event.target.value;
-    renderChart();
+    selectStock(event.target.value);
+    const list = $('results');
+    const selected = list.querySelector('.selected-stock');
+    if (!selected || list.scrollHeight <= list.clientHeight) return;
+    const bounds = list.getBoundingClientRect(), row = selected.getBoundingClientRect();
+    const headerHeight = list.querySelector('thead')?.getBoundingClientRect().height || 0;
+    if (row.top < bounds.top+headerHeight) list.scrollTop += row.top-bounds.top-headerHeight;
+    else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom-bounds.bottom;
   };
+  $('inspect-stock').onclick = () => detail(selectedCode);
   $('run').onclick=()=>run(); $('save').onclick=()=>savedDialog(true); $('saved-open').onclick=()=>savedDialog();
   $('data-open').onclick=dataInfo; $('data-open-nav').onclick=dataInfo;
-  $('result-tabs').onclick=event=>{ const b=event.target.closest('[data-tab]'); if(b){tab=b.dataset.tab;renderResults();updateControls();$('result-tabs').querySelector('.active')?.focus();} };
-  $('results').onclick=event=>{ const b=event.target.closest('[data-detail]'); if(b) detail(b.dataset.detail); };
+  $('result-tabs').onclick = event => {
+    const button = event.target.closest('[data-tab]');
+    if (!button) return;
+    tab = button.dataset.tab;
+    const group = rows.filter(row => row.status === tab);
+    selectedCode = group.find(row => row.stock.code === selectedCode)?.stock.code ?? group[0]?.stock.code ?? null;
+    renderResults(); renderChart(); updateControls();
+    $('result-tabs').querySelector('.active')?.focus();
+  };
+  $('results').onclick = event => {
+    const select = event.target.closest('[data-select-stock]');
+    if (select) { selectStock(select.dataset.selectStock, true); return; }
+    const evidence = event.target.closest('[data-detail]');
+    if (evidence) detail(evidence.dataset.detail);
+  };
   document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click', e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)d.close();}}));
 }
 async function start() {
@@ -321,7 +386,7 @@ async function start() {
     dataset = await loadSnapshot(snapshotUrl);
     $('as-of').textContent = dataset.asOf;
     $('universe').textContent = `台湾上市公司 · ${dataset.stocks.length} 只固定样本`;
-    $('chart-stock').innerHTML = dataset.stocks.map(s=>`<option value="${html(s.code)}">${html(s.code)} · ${html(s.name)}</option>`).join('');
+    $('chart-stock').innerHTML = '<option value="" disabled>选择股票</option>' + dataset.stocks.map(s=>`<option value="${html(s.code)}">${html(s.code)} · ${html(s.name)}</option>`).join('');
     $('chart-stock').disabled = false;
     if ($('intent').value.trim() === initialText && parsedText === initialText &&
         JSON.stringify(copy(draft)) === initialConditions && !draftErrors().length) {

@@ -7,9 +7,17 @@
 ## 试用
 
 1. 输入“经营改善、估值合理、走势相对稳定”。每条条件会标出来源。系统把这三项偏好分别解释为单月营业收入同比 ≥ 5%、正市盈率 ≤ 25 倍、20 日年化波动率 ≤ 30%。可以逐条修改，再执行筛选。
-2. 默认入选統一超（2912）和台灣大（3045）。切到排除名单，表中会标明哪项实值未达阈值。点击一只股票的“判定依据”，可以核对条件、财务原值、日期和收盘序列。走势图支持切换股票，用方向键或指针逐日查看日期和收盘价。
+2. 默认入选統一超（2912）和台灣大（3045）。点股票名即可切换到该股的收盘走势、三项实际指标及阈值。点表中通过项数或个股面板的“完整依据”，可核对财务原值、日期和收盘序列。切到排除名单，表中会标明哪项实值未达阈值。走势图支持用方向键或指针逐日查看日期和收盘价。
 3. 将市盈率上限从 25 放宽到 30，预览会显示新增中華電（2412）。可以撤销修改，或点击“执行筛选”使名单从 2 只变成 3 只。再点击“保存策略”，刷新后即可从“已存策略”重新载入。
 4. 输入“累计营收同比超过 10%”体验统计口径澄清，或输入“市盈率低于 10 倍，同时市盈率高于 20 倍”查看阈值冲突。
+
+手机打开后会先显示名单。点“编辑策略”可展开输入与阈值，执行后返回新名单。桌面上策略和名单并排显示。
+
+## 界面设计参考
+
+- 桌面的策略分栏和所选股票详情，参考原生 macOS 工具的列表与详情关系。[Keyboard Cowboy · MainContentView](https://github.com/zenangst/KeyboardCowboy/blob/main/v4/WorkflowEditor/Sources/MainContentView.swift)
+- 公司名与股票代码组成名单中的选择入口，选中后同步收盘价与个股指标。[OpenStock · WatchlistTable](https://github.com/Open-Dev-Society/OpenStock/blob/main/components/watchlist/WatchlistTable.tsx)
+- 结果分组显示各组数量，窄屏以详情面板阅读逐项证据。[shadcn/ui · Dashboard data table](https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/new-york-v4/blocks/dashboard-01/components/data-table.tsx)
 
 ## 从源代码运行
 

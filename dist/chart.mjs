@@ -1,15 +1,18 @@
 const $ = id => document.getElementById(id);
+let resizeObserver;
 
 export function drawPriceChart(stock) {
+  resizeObserver?.disconnect();
   const prices = stock?.prices ?? [];
   const chart = $('chart');
   $('chart-stock').value = stock?.code ?? '';
-  $('chart-title').textContent = stock ? `${stock.name} · 收盘价` : '收盘价';
+  $('chart-title').textContent = stock ? stock.name : '未选择股票';
   if (prices.length < 2) {
-    chart.textContent = '价格序列不足';
+    chart.textContent = stock ? '价格序列不足。' : '可切换名单，或选择一只股票查看。';
     $('chart-meta').textContent = '';
     $('chart-latest').textContent = '—';
     $('chart-change').textContent = '';
+    delete $('chart-change').dataset.direction;
     return;
   }
 
@@ -17,24 +20,24 @@ export function drawPriceChart(stock) {
   const min = Math.min(...prices), max = Math.max(...prices);
   const change = (prices[last] / prices[0] - 1) * 100;
   $('chart-change').textContent = `区间变动 ${change > 0 ? '+' : ''}${change.toFixed(2)}%`;
-  const x = i => 4 + 292 * i / last;
-  const y = price => max === min ? 36 : 64 - 54 * (price - min) / (max - min);
-  const line = prices.map((price,i) => `${i ? 'L' : 'M'}${x(i).toFixed(2)},${y(price).toFixed(2)}`).join(' ');
-  chart.innerHTML = `<svg viewBox="0 0 300 72" preserveAspectRatio="none" role="slider" tabindex="0" aria-label="逐日收盘价，用左右方向键查看" aria-valuemin="1" aria-valuemax="${prices.length}">
-    <defs><linearGradient id="chart-fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#65dbb6" stop-opacity=".30"/><stop offset="1" stop-color="#65dbb6" stop-opacity=".01"/></linearGradient></defs>
-    <path d="M0 12H300 M0 36H300 M0 60H300" stroke="#fff" opacity=".14" stroke-dasharray="3 4"/>
-    <path d="${line} L296,72 L4,72 Z" fill="url(#chart-fill)"/>
-    <path d="${line}" fill="none" stroke="#76e6bd" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
-    <line class="chart-guide" y1="3" y2="70" stroke="#a3f3d8" stroke-dasharray="2 3" opacity=".64"/>
-    <circle class="chart-point" r="3" fill="#bdf6d5"/>
-  </svg><div class="chart-dates"><span></span><span></span></div>`;
-  const dates = chart.querySelector('.chart-dates');
-  dates.firstElementChild.textContent = stock.priceDates[0];
-  dates.lastElementChild.textContent = stock.priceDates[last];
+  $('chart-change').dataset.direction = change > 0 ? 'up' : change < 0 ? 'down' : 'flat';
+  chart.innerHTML = `<svg class="price-plot" role="slider" tabindex="0" aria-label="逐日收盘价，用左右方向键查看" aria-valuemin="1" aria-valuemax="${prices.length}">
+    <defs><linearGradient id="chart-fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#438bf2" stop-opacity=".16"/><stop offset="1" stop-color="#438bf2" stop-opacity=".01"/></linearGradient></defs>
+    <g class="price-axis"></g><path class="price-shade" fill="url(#chart-fill)"/>
+    <path class="price-line" fill="none" stroke="#1966d2" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+    <line class="chart-guide" stroke="#89aadd" stroke-width="1" stroke-dasharray="3 4"/>
+    <circle class="chart-point" r="4" fill="#176ad8" stroke="white" stroke-width="2"/>
+  </svg><div class="chart-dates"><span></span><span></span><span></span></div>`;
+  const dateLabels = chart.querySelector('.chart-dates').children;
+  [0, Math.floor(last/2), last].forEach((day,i) => { dateLabels[i].textContent = stock.priceDates[day]; });
 
   const svg = chart.querySelector('svg');
   const point = svg.querySelector('.chart-point'), guide = svg.querySelector('.chart-guide');
-  let index;
+  let index = last, plotWidth, top, bottom;
+  const left = 6;
+  const x = i => left + plotWidth * i / last;
+  const y = price => min === max ? (top+bottom)/2 : top + (bottom-top) * (max-price) / (max-min);
+
   function showDay(day) {
     index = Math.max(0, Math.min(last, day));
     const position = x(index).toFixed(2);
@@ -44,14 +47,30 @@ export function drawPriceChart(stock) {
     guide.setAttribute('x2', position);
     const price = prices[index].toFixed(2);
     $('chart-latest').textContent = `NT$${price}`;
-    $('chart-meta').textContent = `${stock.priceDates[index]} 收盘 · 区间 ${min.toFixed(2)}–${max.toFixed(2)} 新台币`;
+    $('chart-meta').textContent = `${stock.priceDates[index]} 收盘 · ${prices.length} 个交易日`;
     svg.setAttribute('aria-valuenow', String(index+1));
     svg.setAttribute('aria-valuetext', `${stock.priceDates[index]}，收盘 ${price} 新台币`);
   }
+  function layout() {
+    const width = Math.max(120, svg.clientWidth), height = Math.max(50, svg.clientHeight);
+    const rightGutter = 12 + 7 * Math.max(min.toFixed(2).length, max.toFixed(2).length);
+    plotWidth = Math.max(1, width - left - rightGutter);
+    top = 10;
+    bottom = height - 9;
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    const ticks = min === max ? [min] : [max, (max+min)/2, min];
+    svg.querySelector('.price-axis').innerHTML = ticks.map(v => `<line x1="${left}" x2="${x(last)}" y1="${y(v)}" y2="${y(v)}" stroke="#dce2ea" stroke-dasharray="3 4"/><text x="${width-1}" y="${y(v)}" dominant-baseline="middle" text-anchor="end" fill="#617083" font-size="11">${v.toFixed(2)}</text>`).join('');
+    const line = prices.map((price,i) => `${i ? 'L' : 'M'}${x(i).toFixed(2)},${y(price).toFixed(2)}`).join(' ');
+    svg.querySelector('.price-line').setAttribute('d', line);
+    svg.querySelector('.price-shade').setAttribute('d', `${line} L${x(last)},${height} L${left},${height} Z`);
+    guide.setAttribute('y1', top);
+    guide.setAttribute('y2', bottom);
+    chart.querySelector('.chart-dates').style.paddingRight = rightGutter+'px';
+    showDay(index);
+  }
   function selectAt(event) {
-    const bounds = svg.getBoundingClientRect();
-    const chartX = 300 * (event.clientX - bounds.left) / bounds.width;
-    showDay(Math.round(last * (chartX - 4) / 292));
+    const chartX = event.clientX - svg.getBoundingClientRect().left;
+    showDay(Math.round(last * (chartX-left) / plotWidth));
   }
   svg.onpointermove = selectAt;
   svg.onpointerdown = selectAt;
@@ -62,5 +81,7 @@ export function drawPriceChart(stock) {
     event.preventDefault();
     showDay(days[event.key]);
   };
-  showDay(last);
+  layout();
+  resizeObserver = new ResizeObserver(layout);
+  resizeObserver.observe(svg);
 }
