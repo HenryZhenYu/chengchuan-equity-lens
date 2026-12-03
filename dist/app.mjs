@@ -1,10 +1,10 @@
+import { drawPriceChart } from './chart.mjs';
 import { METRICS, parseIntent, revenueScopeQuestion, validateConditions, screen } from './engine.mjs';
 import { metricKeys, loadSnapshot, sourceLink, membershipChange } from './snapshot.mjs';
 
 const $ = id => document.getElementById(id);
 const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const copy = conditions => conditions.map(({metric, op, value}) => ({metric, op, value}));
-const format = value => Number.isFinite(value) ? value.toLocaleString('zh-CN', {maximumFractionDigits:2}) : '缺失';
 const operators = {'>=':'≥', '<=':'≤', '>':'>', '<':'<', '=':'='};
 const groups = {included:'入选', excluded:'排除', missing:'待核实'};
 const defaultFor = metric => ({metric, op:METRICS[metric].defaultOp, value:METRICS[metric].defaultValue});
@@ -44,7 +44,18 @@ function draftErrors() {
   return validateConditions(draft);
 }
 function isDirty() {
-  return !applied || JSON.stringify(draft) !== JSON.stringify(applied.conditions) || parsedText !== applied.text || $('intent').value.trim() !== parsedText;
+  return !applied || JSON.stringify(copy(draft)) !== JSON.stringify(applied.conditions) || parsedText !== applied.text || $('intent').value.trim() !== parsedText;
+}
+function conditionOrigin(condition, interpretation) {
+  const matches = (interpretation.interpretations || []).filter(item =>
+    item.conditions?.some(c => c.metric === condition.metric && c.op === condition.op && c.value === condition.value)
+  );
+  return matches.length ? matches.map(item => item.phrase).join('、') : '手动条件';
+}
+function renderDraft() {
+  renderConditions();
+  renderParseMessage();
+  updateControls();
 }
 function renderConditions() {
   const options = (obj, val) => Object.entries(obj).map(([key, label]) => `<option value="${html(key)}" ${key === val ? 'selected' : ''}>${html(label)}</option>`).join('');
@@ -53,7 +64,8 @@ function renderConditions() {
     <select data-field="metric" aria-label="条件 ${i+1} 的指标">${options(metricNames,c.metric)}</select>
     <select data-field="op" aria-label="条件 ${i+1} 的比较符">${options(operators,c.op)}</select>
     <label class="value-field"><input data-field="value" type="number" step="any" value="${html(c.value)}" aria-label="条件 ${i+1} 的阈值"><span>${html(METRICS[c.metric].unit)}</span></label>
-    <button type="button" class="remove-condition" data-remove="${i}" title="移除此条件" aria-label="移除条件 ${i+1}">×</button></div>`).join('') ||
+    <button type="button" class="remove-condition" data-remove="${i}" title="移除此条件" aria-label="移除条件 ${i+1}">×</button>
+    <span class="condition-origin" title="${html(c.origin)}">${html(c.origin)}</span></div>`).join('') ||
     '<div class="empty-note">可添加指标，或先解析上方意图。</div>';
   $('condition-count').textContent = String(draft.length);
 }
@@ -68,7 +80,7 @@ function renderParseMessage() {
   const clarify = problems.length && !parsed.blocked && draft.length && !validateConditions(draft).length;
   target.innerHTML = (problems.length ? `<p class="message-warn">${problems.map(html).join(' ')}</p>` : '') +
     (clarify ? `<button type="button" class="text-action" id="keep-recognized">确认仅使用下列 ${draft.length} 项条件</button>` : '') +
-    (warningList.length ? `<details><summary>${draft.length ? '查看解析口径与假设' : '解析说明'}</summary><ul>${warningList.map(w=>`<li>${html(w)}</li>`).join('')}</ul></details>` : '') +
+    (warningList.length ? `<details><summary>${draft.length ? '原句的解析口径与假设' : '解析说明'}</summary><ul>${warningList.map(w=>`<li>${html(w)}</li>`).join('')}</ul></details>` : '') +
     (!problems.length && !warningList.length ? '已识别明确条件，可在下方编辑。' : '');
   if (clarify) $('keep-recognized').onclick = () => {
     $('intent').value = draft.map(description).join('，');
@@ -81,76 +93,88 @@ function impactText(diff) {
 }
 function updateControls() {
   const errors = draftErrors();
-  const previewPending = applied && (isDirty() || errors.length);
-  if (applied) $('result-count').textContent = previewPending ? '上次执行结果' : `共 ${rows.filter(r=>r.status===tab).length} 只`;
+  const dirty = isDirty();
+  const previewPending = applied && (dirty || errors.length);
+  $('result-count').textContent = previewPending ? '上次执行结果' : '';
   $('run').disabled = !!errors.length;
-  $('save').disabled = !applied || isDirty() || !!errors.length;
+  $('save').disabled = !applied || dirty || !!errors.length;
   const box = $('impact');
   if (errors.length) {
     box.innerHTML = `<span class="message-warn">${html(errors.join(' '))}</span>${applied ? '　当前结果仍对应上次执行。' : ''}`;
-  } else if (applied && isDirty()) {
+  } else if (applied && dirty) {
     box.innerHTML = '修改预览　' + impactText(membershipChange(rows, screen(dataset.stocks, draft))) + '　执行后更新结果。';
   } else if (lastChange) {
     box.innerHTML = '本次执行　' + impactText(lastChange);
   } else {
-    box.textContent = '调整任一阈值，可预览新增和移出的股票。';
+    box.textContent = '调整阈值可预览名单变化。';
+  }
+  if (previewPending) {
+    box.insertAdjacentHTML('beforeend', ' <button class="reset-draft" type="button" data-reset>撤销未执行的修改</button>');
   }
 }
 function parseEditor() {
   parsedText = $('intent').value.trim();
   parsed = parseIntent(parsedText);
-  draft = copy(parsed.conditions || []);
-  renderConditions(); renderParseMessage(); updateControls();
+  draft = parsed.conditions.map(c => ({...c, origin:conditionOrigin(c,parsed)}));
+  renderDraft();
 }
 function run(initial = false) {
   if (draftErrors().length) { updateControls(); return; }
   const next = screen(dataset.stocks, draft);
   lastChange = applied ? membershipChange(rows, next) : null;
-  applied = {text:parsedText, conditions:copy(draft)};
+  applied = {text:parsedText, conditions:copy(draft), parsed, origins:draft.map(c=>c.origin)};
   rows = next; tab = 'included';
   selectedCode = (rows.find(r=>r.status==='included') || rows[0])?.stock.code;
   renderResults(); renderChart(); updateControls();
   if (!initial) toast(`已执行 ${draft.length} 项条件，${rows.filter(r=>r.status==='included').length} 只入选。`);
 }
-function counts() {
-  return Object.fromEntries(Object.keys(groups).map(key=>[key, rows.filter(r=>r.status===key).length]));
+// A boundary such as 7.26% must not appear equal to an actual 7.261379% that passed a strict comparison.
+function measuredValue(actual, checks) {
+  if (!Number.isFinite(actual)) return '缺失';
+  for (let digits = 2; digits <= 12; digits++) {
+    const rounded = Number(actual.toFixed(digits));
+    if (checks.every(c => Math.sign(rounded-c.value) === Math.sign(actual-c.value))) {
+      return rounded.toLocaleString('zh-CN', {maximumFractionDigits:digits});
+    }
+  }
+  return String(actual);
+}
+function metricCell(stock, checks, key) {
+  const tested = checks.filter(c=>c.metric===key);
+  const failures = tested.filter(c=>c.status==='fail');
+  const missing = tested.some(c=>c.status==='missing');
+  const state = failures.length ? 'fail' : missing ? 'missing' : '';
+  const reason = failures.length
+    ? '未满足 ' + failures.map(c=>operators[c.op]+' '+c.value+METRICS[key].unit).join('、')
+    : missing ? '无法判定' : '';
+  return `<td class="numeric metric-outcome ${state}" data-label="${html(METRICS[key].label)}（${html(METRICS[key].unit)}）"><span class="metric-value">${html(measuredValue(stock.metrics[key], tested))}</span>${reason ? `<small class="reason-text">${html(reason)}</small>` : ''}</td>`;
 }
 function renderResults() {
-  const n = counts();
-  $('summary-stats').innerHTML = [[dataset.stocks.length,'样本股票'],[n.included,'符合条件'],[n.excluded,'已排除'],[n.missing,'待核实']].map(([value,label])=>`<div class="stat"><span>${label}</span><strong>${value}</strong></div>`).join('');
+  const n = {included:0, excluded:0, missing:0};
+  for (const row of rows) n[row.status]++;
   $('result-tabs').innerHTML = Object.entries(groups).map(([key,label])=>`<button type="button" data-tab="${key}" class="${tab===key?'active':''}" aria-pressed="${tab===key}">${label} <span>${n[key]}</span></button>`).join('');
   const visible = rows.filter(r=>r.status === tab);
-  $('result-count').textContent = `共 ${visible.length} 只`;
   if (!visible.length) {
     $('results').innerHTML = `<div class="empty-note">本次筛选没有${groups[tab]}股票。${tab==='included'?'可查看排除依据，或调整上方阈值。':''}</div>`;
     return;
   }
   const metricHeaders = metricKeys.map(k=>`<th scope="col">${html(METRICS[k].label)} <small>(${html(METRICS[k].unit)})</small></th>`).join('');
-  $('results').innerHTML = `<table><thead><tr><th scope="col">股票 / 代码</th>${metricHeaders}<th scope="col">判定依据</th></tr></thead><tbody>${visible.map(({stock,status,checks})=>{
+  $('results').innerHTML = `<table><thead><tr><th scope="col">股票 / 代码</th>${metricHeaders}<th scope="col">判定依据</th></tr></thead><tbody>${visible.map(({stock,checks})=>{
     const passed = checks.filter(c=>c.status==='pass').length;
-    return `<tr><td><strong>${html(stock.name)}</strong><small class="ticker">${html(stock.code)} · ${html(stock.sector)}</small></td>${metricKeys.map(k=>`<td class="numeric" data-label="${html(METRICS[k].label)}（${html(METRICS[k].unit)}）">${format(stock.metrics[k])}</td>`).join('')}<td><button type="button" data-detail="${html(stock.code)}" class="detail-link" aria-label="查看${html(stock.name)}判定依据">${passed}/${checks.length} 通过 <span aria-hidden="true">›</span></button></td></tr>`;
+    return `<tr><td><strong>${html(stock.name)}</strong><small class="ticker">${html(stock.code)} · ${html(stock.sector)}</small></td>${metricKeys.map(key=>metricCell(stock,checks,key)).join('')}<td><button type="button" data-detail="${html(stock.code)}" class="detail-link" aria-label="查看${html(stock.name)}判定依据">${passed}/${checks.length} 通过 <span aria-hidden="true">›</span></button></td></tr>`;
   }).join('')}</tbody></table>`;
 }
 function renderChart() {
-  const stock = dataset?.stocks.find(s=>s.code===selectedCode);
-  $('chart-title').textContent = stock ? stock.name + ' · 收盘走势' : '收盘走势';
-  const prices = stock?.prices || [];
-  if (prices.length < 2) {
-    $('chart').textContent = '价格序列不足'; $('chart-meta').textContent = ''; $('chart-latest').textContent = '—'; return;
-  }
-  $('chart-latest').textContent = 'NT$' + prices.at(-1).toFixed(2);
-  $('chart-meta').textContent = `${stock.code} · ${prices.length} 个收盘价 · 新台币`;
-  const lo = Math.min(...prices), hi = Math.max(...prices);
-  const x = i => 3 + 294*i/(prices.length-1);
-  const y = p => hi===lo ? 38 : 62 - 54*(p-lo)/(hi-lo);
-  const points = prices.map((p,i)=>`${x(i).toFixed(2)},${y(p).toFixed(2)}`);
-  const curve = 'M' + points.join(' L');
-  const start = stock.priceDates[0], end = stock.priceDates.at(-1);
-  $('chart').innerHTML = `<svg viewBox="0 0 300 72" preserveAspectRatio="none" role="img" aria-label="${html(stock.name)}收盘价，最低${lo}元，最高${hi}元"><defs><linearGradient id="chart-fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#65dbb6" stop-opacity=".3"/><stop offset="1" stop-color="#65dbb6" stop-opacity=".01"/></linearGradient></defs>${[12,36,60].map(v=>`<path d="M0 ${v}H300" stroke="#fff" opacity=".12" stroke-dasharray="3 4"/>`).join('')}<path d="${curve} L297,72 L3,72 Z" fill="url(#chart-fill)"/><path d="${curve}" fill="none" stroke="#76e6bd" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/><circle cx="297" cy="${y(prices.at(-1))}" r="3" fill="#a3f3d8"/></svg><div class="chart-dates"><span>${html(start)}</span><span>${html(end)}</span></div>`;
+  drawPriceChart(dataset?.stocks.find(stock => stock.code === selectedCode));
 }
 function link(label, url) {
   const valid = sourceLink(url);
   return valid ? `<a href="${html(valid)}" target="_blank" rel="noopener noreferrer">${html(label)} ↗</a>` : '';
+}
+function revenueInputs(evidence) {
+  if (!Number.isFinite(evidence.rawRevenueCurrent) || !Number.isFinite(evidence.rawRevenuePrior)) return '';
+  const amount = v => v.toLocaleString('zh-CN');
+  return `<p>当月 ${amount(evidence.rawRevenueCurrent)}、去年同月 ${amount(evidence.rawRevenuePrior)}（${html(evidence.revenueUnit)}）。</p>`;
 }
 function detail(code) {
   const row = rows.find(r=>r.stock.code===code);
@@ -160,10 +184,10 @@ function detail(code) {
   const statusWords = {pass:'满足', fail:'未满足', missing:'缺数据'};
   const list = checks.map(check=>{
     const e = stock.evidence?.[check.metric] || {};
-    const value = check.actual == null ? '缺失' : format(check.actual) + METRICS[check.metric].unit;
+    const value = check.actual == null ? '缺失' : measuredValue(check.actual, [check]) + METRICS[check.metric].unit;
     const disclosure = e.publishedAt ? ' · 汇总表出表日 ' + html(e.publishedAt) : '';
     const raw = check.actual == null && Number.isFinite(e.rawValue) ? `　原始值 ${html(e.rawValue)}${html(METRICS[check.metric].unit)}` : '';
-    return `<section class="evidence-row"><div class="evidence-heading"><h3>${html(description(check))}</h3><span class="flag ${check.status}">${statusWords[check.status]}</span></div><p>实际值 <strong>${html(value)}</strong>${raw}　·　${html(dateLabel(e.date))}${disclosure}</p><p>${html(e.note || dataset.methodology[check.metric])}</p><p class="source-line">${html(e.field)}　${link('数据页面',e.url)}　${link('原始字段',e.rawUrl)}　${link('公司公告',e.filingUrl)}</p></section>`;
+    return `<section class="evidence-row"><div class="evidence-heading"><h3>${html(description(check))}</h3><span class="flag ${check.status}">${statusWords[check.status]}</span></div><p>实际值 <strong>${html(value)}</strong>${raw}　·　${html(dateLabel(e.date))}${disclosure}</p><p>${html(e.note || dataset.methodology[check.metric])}</p>${check.metric==='revenueGrowth' ? revenueInputs(e) : ''}<p class="source-line">${html(e.field)}　${link('数据页面',e.url)}　${link('来源接口',e.rawUrl)}　${link('公司公告',e.filingUrl)}</p></section>`;
   }).join('');
   const failed = checks.filter(c=>c.status==='fail'), missing = checks.filter(c=>c.status==='missing');
   const explanation = status==='included' ? '所有已执行条件均满足。' : [...(failed.length?[`${failed.length} 项条件未满足。`]:[]),...(missing.length?[`${missing.length} 项缺少可比较数据。`]:[])].join('');
@@ -175,7 +199,8 @@ function dataInfo() {
     showDialog('data-dialog','数据说明',`<p>${html(loadError || '正在加载快照。')}</p>`); return;
   }
   const list = metricKeys.map(k=>`<section class="evidence-row"><h3>${html(METRICS[k].label)}（${html(METRICS[k].unit)}）</h3><p>${html(dataset.methodology[k])}</p></section>`).join('');
-  showDialog('data-dialog','数据与口径',`<p><strong>${html(dataset.universe)}</strong></p><p>${html(dataset.sourceLabel)} · ${html(dataset.asOf)} · ${dataset.stocks.length} 只固定样本。结果仅反映本截面。</p>${list}<p>同一只股票须满足所有条件才入选。已有明确失败时列入排除，其余存在缺值的列为待核实。阈值与原始精度比较，表格保留至多两位小数。</p><p>本地轻量文本分类器将模糊表达映射为可编辑假设。筛选引擎只比较数据与阈值。逐股原始字段与来源可在判定依据中查看。</p><p><a href="${html(snapshotUrl)}" target="_blank" rel="noopener">查看完整数据快照 ↗</a></p>`);
+  const archive = embeddedSnapshot ? 'https://github.com/HenryZhenYu/chengchuan-equity-lens/blob/0590570bc1cbfae2cf48979477ea1865e91b1c44/dist/data/source-rows.json' : './data/source-rows.json';
+  showDialog('data-dialog','数据与口径',`<p><strong>${html(dataset.universe)}</strong></p><p>${html(dataset.sourceLabel)} · ${html(dataset.asOf)} · ${dataset.stocks.length} 只固定样本。</p>${list}<p>所有已执行条件均满足才入选。存在明确失败项时列入排除，其余缺值的股票列为待核实。使用原始精度比较，接近阈值时会显示更多小数。</p><p>原始接口可能滚动更新。可打开本期归档核对取数当日的字段。</p><p><a href="${html(archive)}" target="_blank" rel="noopener">本期原始数据行 ↗</a>　<a href="${html(snapshotUrl)}" target="_blank" rel="noopener">完整筛选快照 ↗</a></p>`);
 }
 function readSaved() {
   const raw = localStorage.getItem(storeKey);
@@ -183,6 +208,26 @@ function readSaved() {
   const list = JSON.parse(raw);
   if (!Array.isArray(list) || list.some(s=>!s || typeof s.name!=='string' || typeof s.id!=='string' || typeof s.text!=='string'||validateConditions(s.conditions).length)) throw new Error('保存的数据格式异常。');
   return list;
+}
+function restoreStrategy(saved) {
+  const interpreted = parseIntent(saved.text);
+  const questions = [];
+  const scopeQuestion = revenueScopeQuestion(saved.text);
+  if (scopeQuestion) questions.push(scopeQuestion);
+  if (saved.ruleVersion !== 2) {
+    for (const item of interpreted.interpretations) {
+      if (!item.complementsExplicitBound) continue;
+      const side = METRICS[item.metric].defaultOp[0];
+      if (!saved.conditions.some(c=>c.metric===item.metric && (c.op==='=' || c.op[0]===side))) {
+        questions.push(`旧策略缺少“${item.phrase}”对应的${side==='>'?'下限':'上限'}。可重新解析原句，或确认仅使用已保存的条件。`);
+      }
+    }
+  }
+  $('intent').value = parsedText = saved.text;
+  parsed = {conditions:saved.conditions, questions, blocked:interpreted.blocked,
+    warnings:['已载入保存时的条件。点击“解析意图”会根据原句重新生成。']};
+  draft = copy(saved.conditions).map(c=>({...c, origin:'已保存条件'}));
+  renderDraft();
 }
 function savedDialog(saveNew = false) {
   let list;
@@ -200,7 +245,7 @@ function savedDialog(saveNew = false) {
       if (!field.value.trim()) { field.focus(); return; }
       try {
         const fresh = readSaved();
-        fresh.unshift({id:crypto.randomUUID(),name:field.value.trim(),text:applied.text,conditions:copy(applied.conditions),asOf:dataset.asOf});
+        fresh.unshift({id:crypto.randomUUID(),name:field.value.trim(),text:applied.text,conditions:copy(applied.conditions),asOf:dataset.asOf,ruleVersion:2});
         localStorage.setItem(storeKey,JSON.stringify(fresh));
         dialog.close(); toast('策略已保存至「我的策略」。');
       } catch { toast('浏览器未能保存策略，请检查存储权限或空间。'); }
@@ -208,10 +253,8 @@ function savedDialog(saveNew = false) {
   }
   dialog.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>{
     const s = list[Number(b.dataset.restore)];
-    $('intent').value = parsedText = s.text;
-    const scopeQuestion = revenueScopeQuestion(s.text);
-    parsed = {conditions:s.conditions,questions:scopeQuestion ? [scopeQuestion] : [],warnings:['当前条件由已保存的策略恢复。若要根据原文本重新生成，可点击解析。'],blocked:false};
-    draft = copy(s.conditions); renderConditions(); renderParseMessage(); updateControls(); dialog.close();
+    restoreStrategy(s);
+    dialog.close();
     $('workbench').scrollIntoView({block:'start'}); toast('条件已载入，可检查后执行。');
   });
   dialog.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
@@ -227,25 +270,42 @@ function attach() {
   document.querySelectorAll('[data-intent]').forEach(b=>b.onclick=()=>{ $('intent').value=b.dataset.intent; parseEditor(); });
   $('add-condition').onclick=()=>{
     const metric = metricKeys.find(k=>!draft.some(c=>c.metric===k)) || 'pe';
-    draft.push(defaultFor(metric)); renderConditions(); updateControls();
+    draft.push({...defaultFor(metric), origin:'手动条件'});
+    renderDraft();
     $('conditions').lastElementChild?.querySelector('select')?.focus();
   };
   $('conditions').addEventListener('click', event=>{
     const b = event.target.closest('[data-remove]');
     if (!b) return;
-    draft.splice(Number(b.dataset.remove),1); renderConditions(); updateControls();
+    draft.splice(Number(b.dataset.remove),1); renderDraft();
   });
   $('conditions').addEventListener('input', event=>{
     const el=event.target; const row=el.closest('[data-i]'); if (!row || !el.dataset.field) return;
     const i = Number(row.dataset.i), f = el.dataset.field;
     if (f==='metric') {
-      draft[i] = defaultFor(el.value);
+      draft[i] = {...defaultFor(el.value), origin:'手动调整'};
       renderConditions(); $('conditions').children[i].querySelector('select').focus();
     } else {
       draft[i][f] = f==='value' ? (Number.isFinite(el.valueAsNumber) ? el.valueAsNumber : null) : el.value;
+      draft[i].origin = '手动调整';
+      const origin = row.querySelector('.condition-origin');
+      origin.textContent = origin.title = draft[i].origin;
     }
+    if (parsed?.questions?.length) renderParseMessage();
     updateControls();
   });
+  $('impact').onclick = event => {
+    if (!event.target.closest('[data-reset]') || !applied) return;
+    $('intent').value = parsedText = applied.text;
+    parsed = applied.parsed;
+    draft = copy(applied.conditions).map((c,i)=>({...c, origin:applied.origins[i]}));
+    renderDraft();
+    $('run').focus();
+  };
+  $('chart-stock').onchange = event => {
+    selectedCode = event.target.value;
+    renderChart();
+  };
   $('run').onclick=()=>run(); $('save').onclick=()=>savedDialog(true); $('saved-open').onclick=()=>savedDialog();
   $('data-open').onclick=dataInfo; $('data-open-nav').onclick=dataInfo;
   $('result-tabs').onclick=event=>{ const b=event.target.closest('[data-tab]'); if(b){tab=b.dataset.tab;renderResults();updateControls();$('result-tabs').querySelector('.active')?.focus();} };
@@ -253,18 +313,33 @@ function attach() {
   document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click', e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)d.close();}}));
 }
 async function start() {
-  attach(); updateControls();
+  attach();
+  parseEditor();
+  const initialText = parsedText;
+  const initialConditions = JSON.stringify(copy(draft));
   try {
     dataset = await loadSnapshot(snapshotUrl);
-    $('as-of').textContent = dataset.asOf; $('universe').textContent = dataset.universe;
-    $('scope-meta').textContent = `${dataset.stocks.length} 只股票 · 固定历史样本`;
-    $('intent').value='经营改善、估值合理、走势相对稳定';
-    parseEditor(); run(true);
+    $('as-of').textContent = dataset.asOf;
+    $('universe').textContent = `台湾上市公司 · ${dataset.stocks.length} 只固定样本`;
+    $('chart-stock').innerHTML = dataset.stocks.map(s=>`<option value="${html(s.code)}">${html(s.code)} · ${html(s.name)}</option>`).join('');
+    $('chart-stock').disabled = false;
+    if ($('intent').value.trim() === initialText && parsedText === initialText &&
+        JSON.stringify(copy(draft)) === initialConditions && !draftErrors().length) {
+      run(true);
+    } else {
+      selectedCode = dataset.stocks[0].code;
+      renderChart();
+      $('results').innerHTML = '<div class="empty-note">快照已就绪，执行条件后显示名单。</div>';
+      updateControls();
+    }
   } catch (err) {
     loadError = '数据快照不可用。' + err.message;
     $('results').innerHTML='<div class="empty-note">无法生成筛选结果。<button id="retry" type="button">重新加载</button></div>';
     $('retry').onclick = ()=>location.reload();
-    $('as-of').textContent = '不可用'; updateControls();
+    $('as-of').textContent = '不可用';
+    $('chart-stock').disabled = true;
+    $('chart-title').textContent = '价格数据不可用';
+    updateControls();
   }
 }
 start();

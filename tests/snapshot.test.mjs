@@ -70,6 +70,53 @@ test('an invalid security, source, value or as-of date fails validation', () => 
   }
 });
 
+test('a numeric filter value requires reproducible raw inputs and dates', () => {
+  const changes = {
+    'empty price history': stock => { stock.prices = []; stock.priceDates = []; },
+    'short price history': stock => { stock.prices.pop(); stock.priceDates.pop(); },
+    'series ends before the cutoff': stock => {
+      stock.priceDates = stock.priceDates.map(day => new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10));
+      stock.evidence.volatility.start = stock.priceDates[0];
+    },
+    'different closing price': stock => { stock.prices[8] *= 1.2; },
+    'percentage expressed as a fraction': stock => {
+      stock.metrics.volatility = stock.evidence.volatility.value /= 100;
+    },
+    'quote disagrees with positive PE': stock => { stock.metrics.pe = stock.evidence.pe.value = 1; },
+    'zero quote cannot prove positive PE': stock => { stock.evidence.pe.rawValueText = '0.00'; },
+    'missing revenue amount': stock => { stock.evidence.revenueGrowth.rawRevenueCurrent = null; },
+    'zero prior revenue': stock => { stock.evidence.revenueGrowth.rawRevenuePrior = 0; },
+    'different revenue percentage': stock => {
+      stock.metrics.revenueGrowth = stock.evidence.revenueGrowth.value = 5;
+      stock.evidence.revenueGrowth.rawValueText = '5';
+    },
+    'different comparison month': stock => { stock.evidence.revenueGrowth.comparisonPeriod = '2025-09'; },
+  };
+  for (const [label, change] of Object.entries(changes)) {
+    const data = structuredClone(snapshot);
+    change(data.stocks[0]);
+    assert.throws(() => validateSnapshot(data), label);
+  }
+});
+
+test('unavailable inputs stay unresolved for the corresponding filter', () => {
+  const data = structuredClone(snapshot);
+  const stock = data.stocks[0];
+  stock.metrics.pe = stock.evidence.pe.value = stock.evidence.pe.rawValue = null;
+  stock.evidence.pe.rawValueText = '--';
+  stock.metrics.revenueGrowth = stock.evidence.revenueGrowth.value = null;
+  stock.evidence.revenueGrowth.rawRevenuePrior = null;
+  stock.evidence.revenueGrowth.rawValueText = '';
+  stock.metrics.volatility = stock.evidence.volatility.value = null;
+  stock.prices = [];
+  stock.priceDates = [];
+  validateSnapshot(data);
+  const conditions = parseIntent('经营改善、估值合理、走势相对稳定').conditions;
+  for (const condition of conditions) {
+    assert.equal(screen([stock], [condition])[0].status, 'missing', condition.metric);
+  }
+});
+
 test('the delivered example has independently reproducible, exact threshold changes', () => {
   const conditions = parseIntent('经营改善、估值合理、走势相对稳定').conditions;
   const baseline = screen(snapshot.stocks, conditions);

@@ -104,6 +104,15 @@ async function testBrowser() {
     const initialLimits = Object.fromEntries(conditions.map(row => [row.metric, row.value]));
     const defaults = expectedLists(snapshot.stocks, initialLimits);
     await verifyGroups(defaults);
+    const chartStock = snapshot.stocks.find(stock => stock.code === '2330');
+    await $('#chart-stock').selectOption(chartStock.code);
+    const plot = $('#chart [role="slider"]');
+    await plot.focus();
+    await plot.press('Home');
+    assert.match(await $('#chart-meta').textContent(), new RegExp(chartStock.priceDates[0]));
+    assert.equal(await $('#chart-latest').innerText(), 'NT$' + chartStock.prices[0].toFixed(2));
+    await plot.press('End');
+    assert.equal(await $('#chart-latest').innerText(), 'NT$' + chartStock.prices.at(-1).toFixed(2));
     assert.ok(defaults.included.length > 0 && defaults.excluded.length > 0, '默认筛选有实际入选及排除样本');
     const first = stocksByCode.get(defaults.included[0]);
     await viewDetail(first.code);
@@ -120,6 +129,7 @@ async function testBrowser() {
     assert.equal(await $('#detail-dialog tbody tr').count(), 21);
     await page.keyboard.press('Escape');
     await $('[data-tab="excluded"]').click();
+    assert.ok(await $('#results .reason-text').count() > 0);
     await viewDetail(defaults.excluded[0]);
     assert.match(await $('#detail-dialog').innerText(), /条件未满足/);
     await page.keyboard.press('Escape');
@@ -146,6 +156,10 @@ async function testBrowser() {
     assert.ok(impact.includes(base.included.length + ' → ' + adjusted.included.length));
     for (const code of removed) assert.ok(impact.includes(stocksByCode.get(code).name));
     await assertCodes(base.included);
+    await $('#impact [data-reset]').click();
+    assert.equal(await peInput.inputValue(), String(limits.pe));
+    await assertCodes(base.included);
+    await peInput.fill(String(threshold));
     await $('#run').click();
     await verifyGroups(adjusted);
     await $('#save').click();
@@ -189,6 +203,29 @@ async function testBrowser() {
     await $('#run').click();
     await verifyGroups(expectedLists(snapshot.stocks, { revenueGrowth: 5 }));
     console.log('PASS conflicts, clarification, missing P/E, restricted intent and monthly versus accumulated revenue');
+
+    await parse('单月营收同比大于7.26%');
+    await $('#run').click();
+    await viewDetail('2912');
+    assert.match(await $('#detail-dialog .evidence-row p strong').innerText(), /7\.261%/);
+    await page.keyboard.press('Escape');
+    // A strategy stored by v1 may have lost the lower bound of this two-sided request.
+    await page.evaluate(() => {
+      const key = 'chengchuan.twse.strategies.v1';
+      const saved = JSON.parse(localStorage.getItem(key) || '[]');
+      saved.push({id:'legacy-pair',name:'旧版双向条件',text:'营收增长，单月营收同比不超过10%',
+        asOf:'2026-12-03',conditions:[{metric:'revenueGrowth',op:'<=',value:9}]});
+      localStorage.setItem(key, JSON.stringify(saved));
+    });
+    await $('#saved-open').click();
+    await $('#saved-dialog .evidence-row').filter({hasText:'旧版双向条件'}).locator('[data-restore]').click();
+    assert.equal(await $('.condition-row input').inputValue(), '9');
+    assert.ok(await $('#run').isDisabled());
+    assert.match(await $('#parse-message').innerText(), /旧策略缺少/);
+    await $('#keep-recognized').click();
+    await $('#run').click();
+    assert.equal(await $('.condition-row input').inputValue(), '9');
+    console.log('PASS rule rollback, precise boundary evidence, chart keyboard input and legacy saved thresholds');
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
@@ -246,6 +283,27 @@ async function testBrowser() {
     assert.match(await failed.locator('#detail-dialog').innerText(), /缺数据/);
     await failed.close();
     console.log('PASS isolated HTTP 503, blocked results, successful retry and missing P/E fixture');
+    if (!published) {
+      const slow = await context.newPage();
+      let releaseSnapshot;
+      const gate = new Promise(resolve => {releaseSnapshot=resolve;});
+      await slow.route('**/data/snapshot.json', async route=>{await gate; await route.continue();});
+      await slow.goto(origin);
+      await slow.locator('#intent').fill('市盈率小于15倍');
+      await slow.locator('#parse').click();
+      releaseSnapshot();
+      await slow.locator('#run:enabled').waitFor();
+      assert.equal(await slow.locator('#intent').inputValue(), '市盈率小于15倍');
+      assert.equal(await slow.locator('#results [data-detail]').count(), 0);
+      await slow.locator('#run').click();
+      const belowFifteen = snapshot.stocks.filter(stock => {
+        const pe = referenceMetrics(stock).pe;
+        return pe !== null && pe < 15;
+      });
+      assert.equal(await slow.locator('#results [data-detail]').count(), belowFifteen.length);
+      await slow.close();
+      console.log('PASS input and parsed conditions preserved during delayed snapshot load');
+    }
 
     if (!published) {
       const externalRequests = [];

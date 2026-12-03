@@ -161,18 +161,26 @@ export function parseIntent(input) {
       previous = null;
     }
   }
-  const explicitMetrics = new Set(parsed.filter(item => item.interpretation.method === 'explicit')
-    .map(item => item.interpretation.metric));
+  const explicitRules = parsed.filter(item => item.interpretation.method === 'explicit').flatMap(item => item.rules);
   for (const { rules, interpretation } of parsed) {
-    result.interpretations.push(interpretation);
+    const explained = { ...interpretation, conditions: rules };
+    result.interpretations.push(explained);
     const { phrase, metric, method } = interpretation;
     if (method === 'classifier') {
       const { label, unit, defaultOp, defaultValue } = METRICS[metric];
-      if (explicitMetrics.has(metric)) {
+      const sameMetric = explicitRules.filter(rule => rule.metric === metric);
+      // A stated floor refines an inferred floor. It does not replace an inferred cap, and vice versa.
+      if (sameMetric.some(rule => rule.op === '=' || rule.op[0] === defaultOp[0])) {
+        explained.conditions = [];
         result.warnings.push(`「${phrase}」采用同一描述中明确写出的${label}阈值。`);
         continue;
       }
-      result.warnings.push(`「${phrase}」暂按${label} ${opLabel[defaultOp]} ${defaultValue}${unit} 理解，可修改。`);
+      let warning = `「${phrase}」暂按${label} ${opLabel[defaultOp]} ${defaultValue}${unit} 理解，可修改。`;
+      if (sameMetric.length) {
+        explained.complementsExplicitBound = true;
+        warning += `此条件与原文给出的${defaultOp === '>=' ? '上限' : '下限'}同时生效。`;
+      }
+      result.warnings.push(warning);
     }
     addConditions(result, rules);
   }

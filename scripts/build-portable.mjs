@@ -3,8 +3,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 const root=new URL('../dist/',import.meta.url);
 const read=name=>readFile(new URL(name,root),'utf8');
 const moduleUrls=new Map();
-// Inline the four buildless ES modules in dependency order. Unresolved local imports fail the build.
-for (const name of ['intent-model.mjs','engine.mjs','snapshot.mjs','app.mjs']) {
+// Inline the ES modules in dependency order. Unresolved local imports fail the build.
+for (const name of ['intent-model.mjs','engine.mjs','snapshot.mjs','chart.mjs','app.mjs']) {
   const js=(await read(name)).replace(/(from\s+)(['"])\.\/([^'"]+\.mjs)\2/g,(_,prefix,quote,dependency)=>{
     if (!moduleUrls.has(dependency)) throw Error('未找到模块 '+dependency);
     return prefix+quote+moduleUrls.get(dependency)+quote;

@@ -55,6 +55,50 @@ test('a user-specified threshold overrides an inferred threshold on the same met
   }
 });
 
+test('an explicit cap and inferred growth floor both apply, in either clause order', () => {
+  const floor = condition('revenueGrowth', '>=', 5);
+  const cap = condition('revenueGrowth', '<=', 10);
+  const samples = [-83.38, 4.99, 5, 10, 10.01].map(value => stock(String(value), value, null, null));
+  for (const [text, bounds] of [
+    ['营收增长，营收同比不超过10%', [floor, cap]],
+    ['营收同比不超过10%，营收增长', [cap, floor]]
+  ]) {
+    const parsed = parseIntent(text);
+    assert.deepEqual(parsed.questions, []);
+    assert.deepEqual(parsed.conditions, bounds);
+    assert.ok(parsed.interpretations.find(i => i.metric === 'revenueGrowth' && i.complementsExplicitBound));
+    assert.ok(parsed.warnings.some(w => w.includes('5%') && w.includes('上限')));
+    assert.deepEqual(screen(samples, parsed.conditions).filter(r => r.status === 'included').map(r => r.stock.code), ['5', '10']);
+  }
+});
+
+test('opposite bounds retain the editable proxy, while explicit ranges or equality take precedence', () => {
+  for (const [text, expected, complementsBound] of [
+    ['估值合理，市盈率不低于15倍', [defaults[1], condition('pe', '>=', 15)], true],
+    ['走势相对稳定，但年化波动率超过10%', [defaults[2], condition('volatility', '>', 10)], true],
+    ['估值合理，市盈率在15到35倍之间', [condition('pe', '>=', 15), condition('pe', '<=', 35)], false],
+    ['估值合理，市盈率等于35倍', [condition('pe', '=', 35)], false]
+  ]) {
+    const parsed = parseIntent(text);
+    assert.deepEqual(parsed.questions, [], text);
+    assert.deepEqual(parsed.conditions, expected, text);
+    assert.equal(parsed.interpretations.some(i => i.complementsExplicitBound), complementsBound, text);
+  }
+  const { conditions } = parseIntent('估值合理，市盈率超过25倍');
+  assert.match(validateConditions(conditions).join(''), /没有交集/);
+});
+
+test('each explanation identifies its surviving predicates, including both ends of an explicit range', () => {
+  const parsed = parseIntent('估值合理，市盈率在15到35倍之间，营收增长，营收同比不超过10%');
+  assert.deepEqual(parsed.questions, []);
+  assert.deepEqual(parsed.interpretations.map(i => [i.phrase, i.conditions]), [
+    ['估值合理', []],
+    ['市盈率在15到35倍之间', [condition('pe', '>=', 15), condition('pe', '<=', 35)]],
+    ['营收增长', [defaults[0]]],
+    ['营收同比不超过10%', [condition('revenueGrowth', '<=', 10)]]
+  ]);
+});
+
 test('only the October 2026 monthly operating revenue year-on-year rate can execute', () => {
   for (const text of ['2026年10月营业收入同比高于50%', '单月营业收入同比高于50%', '当月营收同比高于50%',
     '十月营收年增率高于五十%', '2026-10月营收同比高于50%', '营业收入同比高于50%']) {
