@@ -1,0 +1,7 @@
+node_modules/
+debug.log
+.env
+.env.*
+*.tmp
+.sites-checkout*/
+.sites-runtime/
